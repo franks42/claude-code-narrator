@@ -177,18 +177,34 @@ fi
 voice=$(resolve_state "voice" "af_heart")
 speed=$(resolve_state "speed" "1.1")
 
-# Build JSON message with per-utterance settings
-json_msg=$(printf '{"text":"%s","voice":"%s","speed":%s}' \
+# Build JSON message with per-utterance settings.
+# NARRATOR_UTTERANCE_ID (optional, e.g. "reader:3") is echoed back by the daemon
+# in ~/.claude-code-narrator/playing, so the file reader knows where it is.
+id_field=""
+if [[ -n "${NARRATOR_UTTERANCE_ID:-}" ]]; then
+    id_field=$(printf ',"id":"%s"' "${NARRATOR_UTTERANCE_ID//[^A-Za-z0-9:_-]/}")
+fi
+# "ts" (enqueue time) lets the daemon drop only lines queued before a hush.
+if [[ -n "${EPOCHREALTIME:-}" ]]; then
+    ts="${EPOCHREALTIME/,/.}"
+else
+    ts=$(perl -MTime::HiRes -e 'printf "%.3f", Time::HiRes::time()' 2>/dev/null || date +%s)
+fi
+json_msg=$(printf '{"text":"%s","voice":"%s","speed":%s,"ts":%s%s}' \
     "$(printf '%s' "$text" | sed 's/\\/\\\\/g; s/"/\\"/g; s/\t/\\t/g' | tr '\n' ' ')" \
-    "$voice" "$speed")
+    "$voice" "$speed" "$ts" "$id_field")
 
-# Write JSON to FIFO (with timeout in case daemon died)
+# Write JSON to FIFO (with timeout in case daemon died).
+# NARRATOR_WRITE_TIMEOUT (seconds, default 5): the file reader sets it high so it
+# waits for room in the queue instead of dropping paragraphs.
+write_timeout="${NARRATOR_WRITE_TIMEOUT:-5}"
+[[ "$write_timeout" =~ ^[0-9]+$ ]] || write_timeout=5
 if command -v timeout >/dev/null 2>&1; then
-    timeout 5 bash -c 'printf "%s\n" "$1" > "$2"' -- "$json_msg" "$FIFO" 2>/dev/null || true
+    timeout "$write_timeout" bash -c 'printf "%s\n" "$1" > "$2"' -- "$json_msg" "$FIFO" 2>/dev/null || true
 else
     printf '%s\n' "$json_msg" > "$FIFO" &
     write_pid=$!
-    { sleep 5; kill "$write_pid" 2>/dev/null; } &
+    { sleep "$write_timeout"; kill "$write_pid" 2>/dev/null; } &
     killer_pid=$!
     wait "$write_pid" 2>/dev/null || true
     kill "$killer_pid" 2>/dev/null; wait "$killer_pid" 2>/dev/null || true

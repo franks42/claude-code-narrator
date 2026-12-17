@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for speak-clipboard.sh (/narrator:clip).
+# Tests for speak-clipboard.sh (/narrator:clip), which reads via read-file.py --clipboard.
 # Stubs pbpaste and speak.sh, so nothing is read from the real clipboard or played.
 # Run: bash tests/test-clipboard.sh
 
@@ -27,13 +27,14 @@ check() {
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"
-mkdir -p "$HOME/.claude-code-narrator" "$TMP/scripts" "$TMP/bin"
-cp "$SRC"/*.sh "$TMP/scripts/"
+N="$HOME/.claude-code-narrator"
+mkdir -p "$N" "$TMP/scripts" "$TMP/bin"
+cp "$SRC"/*.sh "$SRC"/*.py "$TMP/scripts/"
 SPOKEN="$TMP/spoken"
 CLIP="$TMP/clip"
 cat > "$TMP/scripts/speak.sh" <<EOF
 #!/usr/bin/env bash
-cat >> "$SPOKEN"
+printf '%s\n' "\$(cat)" >> "$SPOKEN"
 EOF
 cat > "$TMP/bin/pbpaste" <<EOF
 #!/usr/bin/env bash
@@ -41,41 +42,45 @@ cat "$CLIP"
 EOF
 chmod +x "$TMP/bin/pbpaste"
 export PATH="$TMP/bin:$PATH"
+export NARRATOR_CWD="$TMP"
 
 clip() { printf '%s' "$1" > "$CLIP"; rm -f "$SPOKEN"; }
-run() { (cd "$TMP" && NARRATOR_CWD="$TMP" bash "$TMP/scripts/speak-clipboard.sh" "$@"); }
+run() { (cd "$TMP" && bash "$TMP/scripts/speak-clipboard.sh" "$@"); }
+wait_reader() {
+    for _ in $(seq 1 100); do
+        [[ -f "$N/reader.pid" ]] || return 0
+        sleep 0.05
+    done
+}
 spoken() { cat "$SPOKEN" 2>/dev/null || true; }
+HINT="Type anything or /narrator:pause to pause, /narrator:continue to resume."
 
 echo "=== basic ==="
-echo "enabled=false" > "$HOME/.claude-code-narrator/config"
+echo "enabled=false" > "$N/config"
 clip "Hello from the clipboard."
-out=$(run)
+out=$(run); wait_reader
 check "speaks even when disabled" "Hello from the clipboard." "$(spoken)"
-check "status line, no contents"  "Speaking clipboard: 25 characters." "$out"
+check "status line, no contents"  "Reading clipboard: 25 characters, 1 paragraphs, about 1 min. $HINT" "$out"
 
 echo "=== empty ==="
 clip "   "
-out=$(run)
+out=$(run); wait_reader
 check "empty: nothing spoken" "" "$(spoken)"
-check "empty: says so"        "Clipboard is empty or not text; nothing to speak." "$out"
+check "empty: says so"        "Clipboard is empty or not text; nothing to read." "$out"
 
-echo "=== max_chars ==="
+echo "=== reads everything, ignoring max_chars ==="
+printf 'enabled=true\nmax_chars=25\n' > "$N/config"
 LONG="First sentence here. Second sentence here. Third sentence here."
-printf 'enabled=true\nmax_chars=25\n' > "$HOME/.claude-code-narrator/config"
+clip "$(printf '%s\n\nSecond paragraph.' "$LONG")"
+run >/dev/null; wait_reader
+check "all paragraphs, one utterance each" "$(printf '%s\nSecond paragraph.' "$LONG")" "$(spoken)"
 clip "$LONG"
-out=$(run)
-check "cut to max_chars"     "First sentence here." "$(spoken)"
-check "status mentions cut"  "Speaking clipboard: first 20 of ${#LONG} characters (max_chars=25; use --all for everything)." "$out"
-clip "$LONG"
-run --all >/dev/null
-check "--all speaks everything" "$LONG" "$(spoken)"
+run --all >/dev/null; wait_reader
+check "--all accepted" "$LONG" "$(spoken)"
 
-echo "=== local max_chars ==="
-mkdir -p "$TMP/.claude-code-narrator"
-echo "max_chars=0" > "$TMP/.claude-code-narrator/config"
-clip "$LONG"
-run >/dev/null
-check "local max_chars=0 overrides global" "$LONG" "$(spoken)"
+echo "=== continue works on the clipboard ==="
+python3 -c "import json;print(json.load(open('$N/reading.json'))['name'])" > "$TMP/name"
+check "reading saved as clipboard" "clipboard" "$(cat "$TMP/name")"
 
 echo ""
 echo "Results: $PASS passed, $FAIL failed"

@@ -33,6 +33,10 @@ NARRATOR_MODE=$(resolve_state "mode" "full")
 if [[ "$NARRATOR_MODE" == "summary" && "$TOOL_NAME" != "AskUserQuestion" ]]; then
     exit 0
 fi
+# A file is being read aloud (/narrator:file): don't break into it.
+if reader_active && [[ "$TOOL_NAME" != "AskUserQuestion" ]]; then
+    exit 0
+fi
 
 # Narrate any preceding text block from the transcript.
 # When Claude outputs text → tool_use, the text block has no hook.

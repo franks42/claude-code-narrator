@@ -28,3 +28,11 @@ resolve_max_chars() {
         printf '1000'
     fi
 }
+
+# Succeeds while /narrator:file is reading (its background feeder is alive).
+# Hooks stay quiet then, so summaries and tool steps don't break into the reading.
+reader_active() {
+    local pid
+    pid=$(cat "$HOME/.claude-code-narrator/reader.pid" 2>/dev/null || echo "")
+    [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null
+}

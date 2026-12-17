@@ -24,6 +24,11 @@ if [[ -z "$LAST_TEXT" ]]; then
     exit 0
 fi
 
+# A file is being read aloud (/narrator:file): don't break into it.
+if reader_active; then
+    exit 0
+fi
+
 # Strip markdown formatting
 clean_markdown() {
     awk '

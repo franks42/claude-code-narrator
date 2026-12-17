@@ -14,6 +14,8 @@ import json
 NARRATOR_DIR = os.path.expanduser('~/.claude-code-narrator')
 STATE_FILE = os.path.join(NARRATOR_DIR, 'config')
 PID_FILE = os.path.join(NARRATOR_DIR, 'daemon.pid')
+HUSHED_AT = os.path.join(NARRATOR_DIR, 'hushed-at')
+PLAYING = os.path.join(NARRATOR_DIR, 'playing')
 
 
 def read_state(key, default):
@@ -27,6 +29,17 @@ def read_state(key, default):
     except FileNotFoundError:
         pass
     return default
+
+
+def report_playing(utterance_id, status):
+    """Record '<id> started|done' for utterances that carry an id (file reader)."""
+    if not utterance_id:
+        return
+    try:
+        with open(PLAYING, 'w') as f:
+            f.write(f"{utterance_id} {status}\n")
+    except OSError:
+        pass
 
 
 def refresh_audio_devices(sd):
@@ -67,7 +80,8 @@ def main():
         f.write(str(os.getpid()))
 
     # Timestamp of last SIGUSR1 (hush). Lines received before this are skipped.
-    hush_time = 0.0
+    hush_time = 0.0       # monotonic, for lines without a timestamp
+    hush_wall = 0.0       # wall clock, compared with each line's "ts"
 
     def shutdown(signum, frame):
         sd.stop()
@@ -78,9 +92,16 @@ def main():
         sys.exit(0)
 
     def hush(signum, frame):
-        nonlocal hush_time
+        nonlocal hush_time, hush_wall
         hush_time = time.monotonic()
+        hush_wall = time.time()
         sd.stop()
+        # Tell a running file reader (read-file.py) to stop feeding.
+        try:
+            with open(HUSHED_AT, 'w') as f:
+                f.write(str(time.time()))
+        except OSError:
+            pass
 
     signal.signal(signal.SIGTERM, shutdown)
     signal.signal(signal.SIGINT, shutdown)
@@ -110,12 +131,23 @@ def main():
             if not line:
                 continue
 
-            # Record when this line was dequeued. If a hush arrived recently,
-            # skip it — it was queued before the user provided input.
-            now = time.monotonic()
-            if now - hush_time < 5.0:
-                # Line was buffered before the hush — discard.
+            # Drop lines queued before the last hush. speak.sh stamps each line
+            # with its enqueue time ("ts"), so speech queued right after a hush
+            # (e.g. by a command the user just typed) still plays. Lines without
+            # "ts" fall back to the old rule: skip anything dequeued within 5 s
+            # of a hush.
+            enqueued = None
+            if line.startswith('{'):
+                try:
+                    enqueued = float(json.loads(line).get('ts'))
+                except (ValueError, TypeError, AttributeError):
+                    enqueued = None
+            if enqueued is not None:
+                if enqueued < hush_wall:
+                    continue
+            elif time.monotonic() - hush_time < 5.0:
                 continue
+            dequeued_hush = hush_wall
 
             try:
                 # Parse JSON lines for per-utterance voice/speed.
@@ -123,12 +155,14 @@ def main():
                 utterance_text = line
                 utterance_voice = None
                 utterance_speed = None
+                utterance_id = None
                 if line.startswith('{'):
                     try:
                         msg = json.loads(line)
                         utterance_text = msg.get('text', line)
                         utterance_voice = msg.get('voice')
                         utterance_speed = msg.get('speed')
+                        utterance_id = msg.get('id')
                     except json.JSONDecodeError:
                         pass  # treat as plain text
 
@@ -144,15 +178,19 @@ def main():
                         audio_chunks.append(audio)
 
                 # Check again after synthesis — hush may have arrived mid-TTS.
-                if time.monotonic() - hush_time < 5.0:
+                if hush_wall != dequeued_hush:
                     continue
 
                 if audio_chunks:
                     full_audio = np.concatenate(audio_chunks)
                     # Follow the current default output (it may have changed since the last utterance).
                     refresh_audio_devices(sd)
+                    report_playing(utterance_id, 'started')
+                    hush_before = hush_time
                     sd.play(full_audio, samplerate=24000)
                     sd.wait()
+                    if hush_time == hush_before:
+                        report_playing(utterance_id, 'done')
             except Exception as e:
                 print(f"Speech error: {e}", file=sys.stderr)
 

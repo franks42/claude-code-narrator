@@ -35,6 +35,7 @@ Global state under `~/.claude-code-narrator/`:
 - `daemon.pid` — written by Python daemon AFTER pipeline is loaded (signals readiness)
 - `daemon.lock` — atomic mkdir lock to prevent concurrent daemon starts
 - `last-spoken` — deduplication tracker for transcript-parsed text blocks
+- `reader.pid`, `reading.json`, `playing`, `hushed-at` — file reading state (`/narrator:file`): feeder pid, paragraphs being read, last utterance the daemon played, time of the last hush
 
 Per-directory local state (optional):
 - `<cwd>/.claude-code-narrator/config` — local overrides for enabled/voice/speed (missing keys fall back to global)
@@ -42,7 +43,7 @@ Per-directory local state (optional):
 
 ### Plugin structure
 
-- `commands/` — slash command definitions (`/narrator:on`, `/narrator:off`, `/narrator:cast`, `/narrator:speed`, `/narrator:mode`, `/narrator:speak`, `/narrator:clip`, `/narrator:hush`) with step-by-step instructions for Claude to execute
+- `commands/` — slash command definitions (`/narrator:on`, `/narrator:off`, `/narrator:cast`, `/narrator:speed`, `/narrator:mode`, `/narrator:speak`, `/narrator:clip`, `/narrator:file`, `/narrator:pause`, `/narrator:continue`, `/narrator:hush`) with step-by-step instructions for Claude to execute
 - `skills/` — SKILL.md files that match user intent phrases (e.g. "change voice", "be quiet", "talk faster") and map to the same operations as commands
 - `hooks/hooks.json` — declares which Claude Code events trigger which scripts
 - `hooks/scripts/` — all executable scripts (bash + python)
@@ -65,7 +66,9 @@ Per-directory local state (optional):
 
 `speak-step.sh` also parses the Claude Code transcript JSONL (`$TRANSCRIPT_PATH`) to find and speak intermediate text blocks between tool calls that have no dedicated hook.
 
-`speak-clipboard.sh` (used by `/narrator:clip`) reads the clipboard with `pbpaste`/`wl-paste`/`xclip`/`xsel` and pipes it to `speak.sh --force`; it prints only a status line, so clipboard contents never enter the conversation.
+`speak-clipboard.sh` (used by `/narrator:clip`) runs `read-file.py --clipboard`, which reads the clipboard with `pbpaste`/`wl-paste`/`xclip`/`xsel`; it prints only a status line, so clipboard contents never enter the conversation. File and clipboard reading always read everything: `max_chars` limits only the automatic summaries.
+
+`read-file.py` (used by `/narrator:file`, `/narrator:pause`, `/narrator:continue`) turns a file or the clipboard into speech paragraphs (Markdown cleanup; paragraphs over 600 chars split at sentence ends) and forks a background feeder that sends one utterance per paragraph to `speak.sh` with `NARRATOR_WRITE_TIMEOUT=600` (the FIFO holds only ~8 KB on macOS, so it must wait for room rather than drop) and `NARRATOR_UTTERANCE_ID=<read>:<n>`. The daemon writes `<id> started|done` to `playing`, and on SIGUSR1 writes the time to `hushed-at`; the feeder stops when `hushed-at` is newer than its start, when `daemon.pid` changes, or when `reader.pid` is no longer its own. `--resume` restarts from `playing` using the paragraph list saved in `reading.json`. While `reader.pid` is alive (`reader_active` in `state.sh`), `speak-response.sh` and `speak-step.sh` stay quiet.
 
 Shared helpers, sourced by the hook scripts: `state.sh` (`resolve_state <key> <default>`, local→global; `resolve_max_chars`) and `truncate.sh` (`truncate_text <max>`, cut at a sentence end; 0 = no limit).
 

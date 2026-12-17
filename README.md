@@ -72,7 +72,10 @@ claude --plugin-dir /path/to/claude-code-narrator
 | `/narrator:speed [value]` | Change speech speed (0.5–2.0, default 1.1) |
 | `/narrator:mode [full\|summary] [--max-chars N]` | Choose what is spoken, and how long a spoken summary may be |
 | `/narrator:speak [text]` | Speak on demand, even if narrator is off |
-| `/narrator:clip [--all]` | Speak the clipboard, even if narrator is off (cut to `max_chars` unless `--all`) |
+| `/narrator:clip` | Read the whole clipboard aloud, even if narrator is off |
+| `/narrator:file <path>` | Read a whole text or Markdown file aloud |
+| `/narrator:pause` | Pause reading a file or the clipboard, keeping the place (typing anything pauses too) |
+| `/narrator:continue` | Continue reading where it stopped |
 | `/narrator:hush` | Silence all current and queued speech |
 
 All commands accept `--local` to apply settings to the current directory only (see [Per-Directory Config](#per-directory-config)).
@@ -100,6 +103,12 @@ All commands accept `--local` to apply settings to the current directory only (s
 | Notification | Title and message from Claude Code notifications |
 | Turn ends on an API error | "Claude stopped with an error: rate limit." |
 | User input | Speech is automatically silenced when you type or click |
+
+### Reading files
+
+`/narrator:file docs/guide.md` reads a whole file aloud, and `/narrator:clip` the whole clipboard; you asked for that content, so `max_chars` does not apply. Markdown is cleaned for speech: front matter, code blocks, HTML and formatting are skipped; headings, list items and table rows become separate phrases. Each paragraph (long ones split at sentence ends) is its own utterance, so speech starts at once and the command returns while reading continues in the background.
+
+Typing anything, `/narrator:pause` or `/narrator:hush` stops the reading but keeps the place; `/narrator:continue` resumes at the interrupted paragraph. While a file is being read, summaries and tool steps stay quiet; notifications still speak.
 
 ### Modes and summary length
 
