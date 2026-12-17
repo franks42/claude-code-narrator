@@ -21,7 +21,7 @@ Tests are plain bash scripts using an `assert_eq` pattern. Each test file is sel
 Hook fires → speak.sh → FIFO pipe → speak-daemon.sh → speak-daemon.py → audio
 ```
 
-- **Plugin hooks** (`hooks/hooks.json`) register for `Stop`, `PostToolUse`, and `Notification` events
+- **Plugin hooks** (`hooks/hooks.json`) register for `Stop`, `StopFailure`, `PostToolUse`, and `Notification` events
 - Hook scripts extract text and the session's `cwd`, then pipe text to `speak.sh` with `NARRATOR_CWD` set
 - `speak.sh` is the central enqueuer: resolves local→global state, starts daemon if needed, writes JSON to FIFO
 - `speak-daemon.py` is a persistent Python process that keeps the Kokoro pipeline loaded in memory (~10s cold start, then <50ms per utterance), parsing per-utterance voice/speed from JSON messages
@@ -30,7 +30,7 @@ Hook fires → speak.sh → FIFO pipe → speak-daemon.sh → speak-daemon.py �
 ### State and runtime files
 
 Global state under `~/.claude-code-narrator/`:
-- `config` — enabled/disabled, voice, speed (file-based because hooks are subprocesses)
+- `config` — enabled/disabled, voice, speed, mode (`full`|`summary`), max_chars (file-based because hooks are subprocesses)
 - `fifo` — named pipe for speech queue (JSON lines with text/voice/speed)
 - `daemon.pid` — written by Python daemon AFTER pipeline is loaded (signals readiness)
 - `daemon.lock` — atomic mkdir lock to prevent concurrent daemon starts
@@ -42,7 +42,7 @@ Per-directory local state (optional):
 
 ### Plugin structure
 
-- `commands/` — slash command definitions (`/narrator:on`, `/narrator:off`, `/narrator:cast`, `/narrator:speed`, `/narrator:speak`, `/narrator:hush`) with step-by-step instructions for Claude to execute
+- `commands/` — slash command definitions (`/narrator:on`, `/narrator:off`, `/narrator:cast`, `/narrator:speed`, `/narrator:mode`, `/narrator:speak`, `/narrator:hush`) with step-by-step instructions for Claude to execute
 - `skills/` — SKILL.md files that match user intent phrases (e.g. "change voice", "be quiet", "talk faster") and map to the same operations as commands
 - `hooks/hooks.json` — declares which Claude Code events trigger which scripts
 - `hooks/scripts/` — all executable scripts (bash + python)
@@ -51,8 +51,9 @@ Per-directory local state (optional):
 
 | Script | Hook event | Purpose |
 |--------|-----------|---------|
-| `speak-response.sh` | Stop | Speaks first ~1000 chars of final response |
-| `speak-step.sh` | PostToolUse | Speaks tool description + intermediate text blocks |
+| `speak-response.sh` | Stop | Speaks first `max_chars` (default 1000) of final response, in both modes |
+| `speak-failure.sh` | StopFailure | Announces a turn that ended on an API error, in both modes |
+| `speak-step.sh` | PostToolUse | Speaks tool description + intermediate text blocks; silent when `mode=summary` |
 | `speak-notification.sh` | Notification | Speaks notification title/message |
 | `hush-on-input.sh` | UserPromptSubmit (user settings) | Silences speech when user types |
 
@@ -63,6 +64,8 @@ Per-directory local state (optional):
 `speak-step.sh` uses `extract-command.sh` (sourced function) to convert tool commands into short spoken descriptions (e.g. `git log --oneline -3` → "Running git log."). Descriptions end with a trailing period to prevent Kokoro from clipping the last word.
 
 `speak-step.sh` also parses the Claude Code transcript JSONL (`$TRANSCRIPT_PATH`) to find and speak intermediate text blocks between tool calls that have no dedicated hook.
+
+Shared helpers, sourced by the hook scripts: `state.sh` (`resolve_state <key> <default>`, local→global; `resolve_max_chars`) and `truncate.sh` (`truncate_text <max>`, cut at a sentence end; 0 = no limit).
 
 ## Key Patterns
 

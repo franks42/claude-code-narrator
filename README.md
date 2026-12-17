@@ -70,6 +70,7 @@ claude --plugin-dir /path/to/claude-code-narrator
 | `/narrator:off` | Disable voice output |
 | `/narrator:cast [voice]` | Change voice or list available voices |
 | `/narrator:speed [value]` | Change speech speed (0.5–2.0, default 1.1) |
+| `/narrator:mode [full\|summary] [--max-chars N]` | Choose what is spoken, and how long a spoken summary may be |
 | `/narrator:speak [text]` | Speak on demand, even if narrator is off |
 | `/narrator:hush` | Silence all current and queued speech |
 
@@ -92,11 +93,27 @@ All commands accept `--local` to apply settings to the current directory only (s
 
 | Event | What you hear |
 |-------|---------------|
-| Tool use (Read, Write, Bash, etc.) | Short description, e.g. "Reading file settings dot json" |
-| Text between tool calls | The assistant's intermediate commentary |
-| Final response | First ~1000 characters, ending at a sentence boundary |
+| Tool use (Read, Write, Bash, etc.) | Short description, e.g. "Reading file settings dot json" (full mode only) |
+| Text between tool calls | The assistant's intermediate commentary (full mode only) |
+| Final response | First `max_chars` characters (default 1000), ending at a sentence boundary |
 | Notification | Title and message from Claude Code notifications |
+| Turn ends on an API error | "Claude stopped with an error: rate limit." |
 | User input | Speech is automatically silenced when you type or click |
+
+### Modes and summary length
+
+Too chatty? Switch to summary mode:
+
+```
+/narrator:mode summary                 # only the final message, notifications and failures
+/narrator:mode full                    # everything (default)
+/narrator:mode --max-chars 2000        # speak up to 2000 characters of the final message
+/narrator:mode --max-chars 0           # never cut the final message
+```
+
+The final message of each turn is the summary; the text between tool calls is progress. Claude Code delivers them through different hooks (`Stop` and `PostToolUse`), so summary mode simply turns progress narration off.
+
+The settings are the `mode` and `max_chars` keys in the config file, and work with `--local` like the others.
 
 ## Per-Directory Config
 
@@ -106,6 +123,7 @@ You can override narrator settings per directory, which is useful when running m
 /narrator:on --local          # enable narrator in this directory only
 /narrator:cast --local am_adam  # use a different voice in this directory
 /narrator:speed --local 1.5    # use a different speed in this directory
+/narrator:mode --local summary  # only speak summaries in this directory
 /narrator:off --local         # disable narrator in this directory only
 ```
 
@@ -176,7 +194,7 @@ Contributions are very welcome, including:
 - macOS versions before Sequoia
 - Non-English Kokoro voices
 - Running multiple daemons (only one daemon/FIFO is supported — all sessions share it)
-- Very long responses (speech is truncated at ~1000 characters for final responses)
+- Very long responses (speech is truncated at `max_chars`, default 1000 characters, for final responses)
 
 If something doesn't work, check whether the daemon is running (`cat ~/.claude-code-narrator/daemon.pid`) and try restarting it with `/narrator:hush` followed by any action that triggers speech.
 

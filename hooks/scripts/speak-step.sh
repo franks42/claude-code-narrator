@@ -24,11 +24,21 @@ if [[ -z "$TOOL_NAME" ]]; then
     exit 0
 fi
 
+# Summary mode: no progress narration (tool steps, text between tool calls).
+# Only the final message (Stop hook), notifications and failures are spoken.
+# AskUserQuestion still falls through so its hush runs.
+# shellcheck source=hooks/scripts/state.sh
+source "$SCRIPT_DIR/state.sh"
+NARRATOR_MODE=$(resolve_state "mode" "full")
+if [[ "$NARRATOR_MODE" == "summary" && "$TOOL_NAME" != "AskUserQuestion" ]]; then
+    exit 0
+fi
+
 # Narrate any preceding text block from the transcript.
 # When Claude outputs text → tool_use, the text block has no hook.
 # We find the last unspoken text block in the transcript and speak it.
 SPOKEN_FILE="$HOME/.claude-code-narrator/last-spoken"
-if [[ -n "$TRANSCRIPT_PATH" && -f "$TRANSCRIPT_PATH" ]]; then
+if [[ "$NARRATOR_MODE" != "summary" && -n "$TRANSCRIPT_PATH" && -f "$TRANSCRIPT_PATH" ]]; then
     preceding_text=$(tail -60 "$TRANSCRIPT_PATH" | SPOKEN_FILE="$SPOKEN_FILE" python3 -c "
 import sys, json, os
 spoken_file = os.environ.get('SPOKEN_FILE', '')

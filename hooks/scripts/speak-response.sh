@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
-# Stop hook: speaks a summary of the last assistant response.
+# Stop hook: speaks the final assistant message of the turn (the summary).
+# Spoken in both modes (full and summary); shortened to max_chars.
 # Receives hook JSON on stdin with last_assistant_message.
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=hooks/scripts/state.sh
+source "$SCRIPT_DIR/state.sh"
+# shellcheck source=hooks/scripts/truncate.sh
+source "$SCRIPT_DIR/truncate.sh"
 
 # Read hook input
 HOOK_INPUT=$(cat)
@@ -50,37 +55,7 @@ if [[ "$PERMISSION_MODE" == "plan" ]]; then
     # Plan mode: speak full cleaned text
     printf '%s\n' "$CLEANED" | bash "$SCRIPT_DIR/speak.sh"
 else
-    # Normal mode: first ~1000 chars, ending at sentence boundary
-    if [[ ${#CLEANED} -le 1000 ]]; then
-        SUMMARY="$CLEANED"
-    else
-        # Take first 1050 chars, find last sentence boundary (. ! ?) within that
-        TRIMMED=$(printf '%s' "$CLEANED" | cut -c1-1050)
-        # Use awk to find the last sentence-ending punctuation followed by a space or EOL
-        SUMMARY=$(printf '%s' "$TRIMMED" | awk '{
-            s = s (NR>1 ? " " : "") $0
-        }
-        END {
-            # Find last sentence boundary within 1000 chars
-            best = 0
-            for (i = 1; i <= length(s) && i <= 1000; i++) {
-                c = substr(s, i, 1)
-                if (c == "." || c == "!" || c == "?") {
-                    # Check next char is space, newline, or end of string
-                    if (i == length(s) || substr(s, i+1, 1) == " " || substr(s, i+1, 1) == "\n") {
-                        best = i
-                    }
-                }
-            }
-            if (best > 0) {
-                print substr(s, 1, best)
-            } else {
-                # No sentence boundary — cut at word boundary
-                t = substr(s, 1, 1000)
-                sub(/[[:space:]][^[:space:]]*$/, "", t)
-                print t "..."
-            }
-        }')
-    fi
+    # Normal mode: first max_chars chars (default 1000, 0 = no limit), ending at a sentence boundary
+    SUMMARY=$(printf '%s' "$CLEANED" | truncate_text "$(resolve_max_chars)")
     printf '%s\n' "$SUMMARY" | bash "$SCRIPT_DIR/speak.sh"
 fi
