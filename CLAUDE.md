@@ -42,7 +42,7 @@ Per-directory local state (optional):
 
 ### Plugin structure
 
-- `commands/` — slash command definitions (`/narrator:on`, `/narrator:off`, `/narrator:cast`, `/narrator:speed`, `/narrator:mode`, `/narrator:speak`, `/narrator:hush`) with step-by-step instructions for Claude to execute
+- `commands/` — slash command definitions (`/narrator:on`, `/narrator:off`, `/narrator:cast`, `/narrator:speed`, `/narrator:mode`, `/narrator:speak`, `/narrator:clip`, `/narrator:hush`) with step-by-step instructions for Claude to execute
 - `skills/` — SKILL.md files that match user intent phrases (e.g. "change voice", "be quiet", "talk faster") and map to the same operations as commands
 - `hooks/hooks.json` — declares which Claude Code events trigger which scripts
 - `hooks/scripts/` — all executable scripts (bash + python)
@@ -64,6 +64,8 @@ Per-directory local state (optional):
 `speak-step.sh` uses `extract-command.sh` (sourced function) to convert tool commands into short spoken descriptions (e.g. `git log --oneline -3` → "Running git log."). Descriptions end with a trailing period to prevent Kokoro from clipping the last word.
 
 `speak-step.sh` also parses the Claude Code transcript JSONL (`$TRANSCRIPT_PATH`) to find and speak intermediate text blocks between tool calls that have no dedicated hook.
+
+`speak-clipboard.sh` (used by `/narrator:clip`) reads the clipboard with `pbpaste`/`wl-paste`/`xclip`/`xsel` and pipes it to `speak.sh --force`; it prints only a status line, so clipboard contents never enter the conversation.
 
 Shared helpers, sourced by the hook scripts: `state.sh` (`resolve_state <key> <default>`, local→global; `resolve_max_chars`) and `truncate.sh` (`truncate_text <max>`, cut at a sentence end; 0 = no limit).
 

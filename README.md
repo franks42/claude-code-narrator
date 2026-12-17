@@ -72,6 +72,7 @@ claude --plugin-dir /path/to/claude-code-narrator
 | `/narrator:speed [value]` | Change speech speed (0.5–2.0, default 1.1) |
 | `/narrator:mode [full\|summary] [--max-chars N]` | Choose what is spoken, and how long a spoken summary may be |
 | `/narrator:speak [text]` | Speak on demand, even if narrator is off |
+| `/narrator:clip [--all]` | Speak the clipboard, even if narrator is off (cut to `max_chars` unless `--all`) |
 | `/narrator:hush` | Silence all current and queued speech |
 
 All commands accept `--local` to apply settings to the current directory only (see [Per-Directory Config](#per-directory-config)).
