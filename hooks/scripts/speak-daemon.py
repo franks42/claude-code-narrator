@@ -29,6 +29,21 @@ def read_state(key, default):
     return default
 
 
+def refresh_audio_devices(sd):
+    """Re-scan audio devices so playback follows the current default output.
+
+    PortAudio reads the device list once, at initialization, so a long-running
+    daemon would keep playing to the output that was the default when it
+    started (e.g. speakers after AirPods connect). Re-initializing costs a few
+    milliseconds; call it only while no stream is playing.
+    """
+    try:
+        sd._terminate()
+        sd._initialize()
+    except Exception as e:
+        print(f"Audio device refresh failed: {e}", file=sys.stderr)
+
+
 def main():
     if len(sys.argv) < 2:
         print("Usage: speak-daemon.py <fifo_path>", file=sys.stderr)
@@ -134,6 +149,8 @@ def main():
 
                 if audio_chunks:
                     full_audio = np.concatenate(audio_chunks)
+                    # Follow the current default output (it may have changed since the last utterance).
+                    refresh_audio_devices(sd)
                     sd.play(full_audio, samplerate=24000)
                     sd.wait()
             except Exception as e:
