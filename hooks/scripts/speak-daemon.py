@@ -68,6 +68,10 @@ def main():
     import sounddevice as sd
     import numpy as np
 
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import lexicon
+    pronunciations = lexicon.Lexicon()
+
     # Load pipeline once — this is the expensive step (~9s).
     pipeline = kokoro.KPipeline(lang_code='a', repo_id='hexgrad/Kokoro-82M')
 
@@ -156,6 +160,7 @@ def main():
                 utterance_voice = None
                 utterance_speed = None
                 utterance_id = None
+                utterance_cwd = None
                 if line.startswith('{'):
                     try:
                         msg = json.loads(line)
@@ -163,6 +168,7 @@ def main():
                         utterance_voice = msg.get('voice')
                         utterance_speed = msg.get('speed')
                         utterance_id = msg.get('id')
+                        utterance_cwd = msg.get('cwd')
                     except json.JSONDecodeError:
                         pass  # treat as plain text
 
@@ -171,6 +177,12 @@ def main():
 
                 voice = utterance_voice or os.environ.get('CLAUDE_VOICE') or read_state('voice', 'af_heart')
                 speed = float(utterance_speed if utterance_speed is not None else (os.environ.get('CLAUDE_VOICE_SPEED') or read_state('speed', '1.1')))
+
+                # Pronunciation dictionary: "[word](/phonemes/)" or respellings.
+                try:
+                    utterance_text = pronunciations.apply(utterance_text, utterance_cwd)
+                except Exception as e:
+                    print(f"Pronunciation error: {e}", file=sys.stderr)
 
                 audio_chunks = []
                 for gs, ps, audio in pipeline(utterance_text, voice=voice, speed=speed):

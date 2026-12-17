@@ -76,6 +76,7 @@ claude --plugin-dir /path/to/claude-code-narrator
 | `/narrator:file <path>` | Read a whole text or Markdown file aloud |
 | `/narrator:pause` | Pause reading a file or the clipboard, keeping the place (typing anything pauses too) |
 | `/narrator:continue` | Continue reading where it stopped |
+| `/narrator:pronounce <word> [<pronunciation>]` | Hear and fix how a word is pronounced (`list`, `remove <word>`) |
 | `/narrator:hush` | Silence all current and queued speech |
 
 All commands accept `--local` to apply settings to the current directory only (see [Per-Directory Config](#per-directory-config)).
@@ -109,6 +110,17 @@ All commands accept `--local` to apply settings to the current directory only (s
 `/narrator:file docs/guide.md` reads a whole file aloud, and `/narrator:clip` the whole clipboard; you asked for that content, so `max_chars` does not apply. Markdown is cleaned for speech: front matter, code blocks, HTML and formatting are skipped; headings, list items and table rows become separate phrases. Each paragraph (long ones split at sentence ends) is its own utterance, so speech starts at once and the command returns while reading continues in the background.
 
 Typing anything, `/narrator:pause` or `/narrator:hush` stops the reading but keeps the place; `/narrator:continue` resumes at the interrupted paragraph. While a file is being read, summaries and tool steps stay quiet; notifications still speak.
+
+### Pronunciations
+
+Kokoro guesses how to say unfamiliar words, and names like Clojure come out wrong. `/narrator:pronounce Clojure` shows what it says now, saves a fix and speaks it back. Entries are plain text, one per line:
+
+```
+Clojure = /klˈOʒəɹ/      # exact phonemes (misaki notation)
+nginx = engine x         # respelling
+```
+
+Defaults ship in `hooks/pronunciations`; yours go in `~/.claude-code-narrator/pronunciations`, a project's in `.claude-code-narrator/pronunciations` (later files win). Words match whole, ignoring case. Changes apply at once.
 
 ### Modes and summary length
 

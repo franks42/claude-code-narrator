@@ -1,0 +1,18 @@
+# Default pronunciations shipped with narrator.
+# Add your own in ~/.claude-code-narrator/pronunciations (all projects) or
+# <project>/.claude-code-narrator/pronunciations (one project); they override these.
+#
+#   word = /phonemes/     exact phonemes in misaki/Kokoro notation
+#   word = respelling     the words to say instead
+#
+# Use /narrator:pronounce <word> to hear and fix a word.
+
+Clojure = /klˈOʒəɹ/
+ClojureScript = /klˈOʒəɹskɹˌɪpt/
+clojuresque = /klˌOʒəɹˈɛsk/
+clj-kondo = /klˈOʒəɹ kˈɑndO/
+cljfmt = /klˈOʒəɹ fˈɔɹmˌæt/
+babashka = /bəbˈæʃkə/
+borkdude = /bˈɔɹkdˌud/
+Kokoro = /kˈOkəɹO/
+nginx = engine x

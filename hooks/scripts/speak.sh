@@ -16,6 +16,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=hooks/scripts/state.sh
 source "$SCRIPT_DIR/state.sh"
 
+# Directory for local config and pronunciations: the hook's cwd, else where we run.
+export NARRATOR_CWD="${NARRATOR_CWD:-$PWD}"
+
 FORCE=false
 
 # Parse arguments
@@ -190,9 +193,14 @@ if [[ -n "${EPOCHREALTIME:-}" ]]; then
 else
     ts=$(perl -MTime::HiRes -e 'printf "%.3f", Time::HiRes::time()' 2>/dev/null || date +%s)
 fi
-json_msg=$(printf '{"text":"%s","voice":"%s","speed":%s,"ts":%s%s}' \
+# "cwd" lets the daemon apply this project's pronunciations (.claude-code-narrator/pronunciations).
+cwd_field=""
+if [[ -n "${NARRATOR_CWD:-}" ]]; then
+    cwd_field=$(printf ',"cwd":"%s"' "$(printf '%s' "$NARRATOR_CWD" | sed 's/\\/\\\\/g; s/"/\\"/g')")
+fi
+json_msg=$(printf '{"text":"%s","voice":"%s","speed":%s,"ts":%s%s%s}' \
     "$(printf '%s' "$text" | sed 's/\\/\\\\/g; s/"/\\"/g; s/\t/\\t/g' | tr '\n' ' ')" \
-    "$voice" "$speed" "$ts" "$id_field")
+    "$voice" "$speed" "$ts" "$id_field" "$cwd_field")
 
 # Write JSON to FIFO (with timeout in case daemon died).
 # NARRATOR_WRITE_TIMEOUT (seconds, default 5): the file reader sets it high so it
